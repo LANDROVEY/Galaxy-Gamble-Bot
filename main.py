@@ -298,6 +298,14 @@ main{padding:25px 30px;min-width:0}.top{display:flex;justify-content:space-betwe
 .client-lock{margin:0 0 20px;padding:22px;border:1px solid #8b3caa;border-radius:18px;background:radial-gradient(circle at 90% 0%,#48205d88,transparent 45%),linear-gradient(135deg,#1c1026,#100d17);display:flex;align-items:center;gap:18px}.lock-icon{flex:0 0 54px;width:54px;height:54px;border-radius:16px;display:grid;place-items:center;background:#351b46;color:#f0c76e;font-size:26px;border:1px solid #70428a}.client-lock h2{margin:0 0 6px;font-size:18px;color:#f4d7ff}.client-lock p{margin:0;color:#c0b2ca;line-height:1.5;font-size:13px}.tag{display:inline-block;margin-top:10px;color:#f0c76e;background:#382719;border:1px solid #79582d;border-radius:7px;padding:5px 8px;font-size:10px;font-weight:900;letter-spacing:1px}
 .secondary{display:none}.secondary h1{font-size:30px;font-style:italic}.muted{color:var(--muted)}.historyrow{padding:14px;border-bottom:1px solid var(--line);line-height:1.6}.historyrow:last-child{border-bottom:0}.logout{color:#d8c4e9;text-decoration:none;border:1px solid #3b2b4b;border-radius:9px;padding:9px 12px;font-weight:700}.login{display:inline-block;background:linear-gradient(100deg,#6c3691,#a855f7);color:white;text-decoration:none;padding:14px 20px;border-radius:12px;font-weight:900;margin-top:18px}
 @media(max-width:1050px){.grid{grid-template-columns:1fr 1.2fr}.target{grid-column:1/-1}.targetlist{grid-template-columns:repeat(3,1fr)}}@media(max-width:700px){.shell{grid-template-columns:1fr}aside{display:flex;gap:5px;overflow:auto;padding:9px}.sidebrand{display:none}.nav{white-space:nowrap;width:auto;margin:0;padding:10px}.nav span{margin-right:5px}main{padding:18px 14px}.grid{grid-template-columns:1fr}.panel{min-height:170px}.middle{grid-row:1}.targetlist{grid-template-columns:repeat(2,1fr)}.top{align-items:flex-start;gap:10px;flex-direction:column}.wheelarea{width:min(330px,90vw)}header{padding:0 15px}.profile{font-size:11px}}
+
+.daily-meter{background:linear-gradient(120deg,#171021,#211438);border:1px solid #493064;border-radius:16px;padding:17px 20px;margin:0 0 18px;box-shadow:0 10px 35px #0005}
+.daily-meter>div:first-child{display:flex;align-items:center;justify-content:space-between;gap:12px}
+.daily-label{font-size:11px;letter-spacing:2px;font-weight:900;color:#c7a5f5}
+.daily-meter strong{font-size:22px;color:#fff}.daily-meter strong small{font-size:11px;letter-spacing:1px;color:#b9a8ce}
+.daily-track{height:9px;background:#0b0811;border-radius:99px;overflow:hidden;margin-top:12px;border:1px solid #38264b}
+.daily-track span{display:block;height:100%;background:linear-gradient(90deg,#8b42e8,#d7a4ff);border-radius:99px;box-shadow:0 0 12px #a855f7}
+.daily-meter p{margin:9px 0 0;color:#a99ab8;font-size:12px}
 </style>
 </head>
 <body>
@@ -327,6 +335,11 @@ main{padding:25px 30px;min-width:0}.top{display:flex;justify-content:space-betwe
 {% if blocked %}
 <section class="client-lock"><div class="lock-icon">🔒</div><div><h2>Upgrader access restricted</h2><p>{{ blocked }}</p><span class="tag">ROLLING DISABLED</span></div></section>
 {% endif %}
+<section class="daily-meter">
+<div><span class="daily-label">DAILY ROLLS</span><strong>{{ rolls_left }} <small>/ 10 LEFT</small></strong></div>
+<div class="daily-track"><span style="width:{{ (rolls_used / 10 * 100)|round(0) }}%"></span></div>
+<p>{{ rolls_used }} of 10 rolls used today · Resets at 00:00 UTC</p>
+</section>
 <section id="upgraderContent" {% if blocked %}style="opacity:.35;pointer-events:none"{% endif %}>
 <div class="grid">
 <section class="panel"><h2>Current role</h2><div class="picked"><div class="symbol" style="color:{{ current.color }}">{{ current.icon }}</div><strong>{{ current.name|upper }}</strong><small>Your highest Galaxy rank</small></div></section>
@@ -468,6 +481,8 @@ def make_page(user=None, member=None, current_index=None, blocked=None, result=N
         history=load_history(user["id"]) if user else [],
         all_roles=[rank_payload(r) for r in RANKS],
         inventory=inventory,
+        rolls_used=daily_spin_count(user["id"]) if user else 0,
+        rolls_left=max(0, 10 - daily_spin_count(user["id"])) if user else 10,
     )
 
 
@@ -575,7 +590,8 @@ def spin():
     try:
         used_today = daily_spin_count(user_id)
         if used_today >= 10:
-            return "You have used all 10 rolls for today. Your rolls reset at 00:00 UTC.", 429
+            session["result"] = "⏳ Daily limit reached! You have used all 10 rolls. Your next 10 rolls unlock at 00:00 UTC."
+            return redirect("/")
 
         member = run_discord(fetch_member(user_id))
         allowed, current, reason = eligibility(member)
