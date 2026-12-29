@@ -67,6 +67,14 @@ spin_locks = set()
 spin_lock = threading.Lock()
 
 
+MULTIPLIERS = (2, 3, 5, 10)
+
+
+def win_chance(target_index, multiplier):
+    """Exact win percentage. The roll and the wheel both use this."""
+    return max(1.0, RANKS[target_index]["chance"] * 2.0 / multiplier)
+
+
 def get_guild():
     return bot.get_guild(GUILD_ID)
 
@@ -149,7 +157,7 @@ async def change_to_client(member):
 
 
 async def resolve_stake(member, stake_index, target_index, won):
-    """Remove only the staked role; on a win, grant the chosen higher role."""
+    """Remove only the staked role; on a win, grant the chosen target role."""
     guild = member.guild
     stake_role = guild.get_role(RANKS[stake_index]["id"])
     if stake_role is None or stake_role not in member.roles:
@@ -162,7 +170,12 @@ async def resolve_stake(member, stake_index, target_index, won):
             raise RuntimeError("You already own that target role. Refresh your inventory.")
         # Grant first so a permission/API failure cannot destroy the staked role.
         await member.add_roles(target_role, reason="Galaxy Gamble: won role upgrade")
-        await member.remove_roles(stake_role, reason="Galaxy Gamble: staked role upgraded")
+        try:
+            await member.remove_roles(stake_role, reason="Galaxy Gamble: staked role exchanged")
+        except discord.HTTPException:
+            # Undo the grant so a failed spin never leaves the player with both roles.
+            await member.remove_roles(target_role, reason="Galaxy Gamble: exchange failed, undoing")
+            raise
     else:
         await member.remove_roles(stake_role, reason="Galaxy Gamble: lost staked role")
 
@@ -307,9 +320,9 @@ aside{padding:22px 15px;border-right:1px solid #211a2a;background:#0c0a11}.sideb
 main{padding:25px 30px;min-width:0}.top{display:flex;justify-content:space-between;align-items:center;margin-bottom:22px}.top h1{font-size:30px;margin:0;font-style:italic;font-weight:900}.actions{display:flex;gap:9px;align-items:center;flex-wrap:wrap}.pill{background:#211a2b;color:#d9d0e2;border-radius:10px;padding:11px 15px;font-weight:750;border:1px solid #382a48}.pill.gold{background:linear-gradient(100deg,#b98537,#edc46e);color:#17100a;border:0}
 .grid{display:grid;grid-template-columns:minmax(220px,1fr) minmax(300px,1.28fr) minmax(220px,1fr);gap:20px;align-items:start}
 .panel{min-height:260px;border:1px solid #302a37;border-radius:22px;background:#100e15;padding:20px;display:flex;flex-direction:column}.panel h2{font-size:17px;color:#c8bfce;margin:0}.empty{margin:auto;text-align:center;color:#aaa1b1;line-height:1.5;font-weight:650}.picked{margin:auto;text-align:center}.picked .symbol{font-size:42px;color:var(--gold)}.picked strong{display:block;margin-top:8px}.picked small{color:var(--muted)}
-.middle{display:flex;flex-direction:column;align-items:center}.wheelarea{width:min(410px,100%);aspect-ratio:1;position:relative;display:grid;place-items:center;margin:5px auto 14px}.ticks{position:absolute;inset:0;border-radius:50%;background:repeating-conic-gradient(from 0deg,#5c5363 0deg 1deg,transparent 1deg 8deg);mask:radial-gradient(circle,transparent 0 68%,#000 69% 72%,transparent 73%)}.ring{position:absolute;inset:7%;border-radius:50%;background:conic-gradient(from -90deg,#08070d 0deg 315deg,#a855f7 315deg 360deg);border:13px solid #17131d;box-shadow:0 0 0 2px #4a3b56,0 0 30px #8f43cf55;transition:transform 4s cubic-bezier(.12,.75,.12,1)}
+.middle{display:flex;flex-direction:column;align-items:center}.wheelarea{width:min(410px,100%);aspect-ratio:1;position:relative;display:grid;place-items:center;margin:5px auto 14px}.ticks{position:absolute;inset:0;border-radius:50%;background:repeating-conic-gradient(from 0deg,#5c5363 0deg 1deg,transparent 1deg 8deg);mask:radial-gradient(circle,transparent 0 68%,#000 69% 72%,transparent 73%)}.ring{position:absolute;inset:7%;border-radius:50%;background:#08070d;border:13px solid #17131d;box-shadow:0 0 0 2px #4a3b56,0 0 30px #8f43cf55;transition:transform 4s cubic-bezier(.12,.75,.12,1)}
 .ring:after{content:"";position:absolute;inset:12%;border-radius:50%;border:2px solid #30283a;background:radial-gradient(circle,#0c0a10,#08070b 70%)}
-.pointer{position:absolute;inset:0;z-index:3;width:auto;height:auto;border:0;transform-origin:50% 50%;transition:transform 6.5s cubic-bezier(.08,.78,.08,1);filter:none;pointer-events:none}.pointer:after{content:"";position:absolute;top:0;left:50%;transform:translateX(-50%);width:0;height:0;border-left:15px solid transparent;border-right:15px solid transparent;border-top:28px solid #fff;filter:drop-shadow(0 2px 5px #000)}
+.pointer{position:absolute;inset:0;z-index:3;width:auto;height:auto;border:0;transform-origin:50% 50%;transition:transform 6.5s cubic-bezier(.08,.78,.08,1);filter:none;pointer-events:none}.pointer:after{content:"";position:absolute;top:0;left:50%;transform:translateX(-50%);width:0;height:0;border-left:13px solid transparent;border-right:13px solid transparent;border-top:52px solid #fff;filter:drop-shadow(0 2px 5px #000)}
 .center{z-index:4;position:relative;text-align:center}.chance{font-size:clamp(38px,5vw,58px);font-weight:950;letter-spacing:-2px}.chance small{font-size:22px}.caption{color:#b4abbc;font-weight:650;margin-top:2px}
 .multis{display:grid;grid-template-columns:repeat(4,1fr);gap:9px;width:100%;max-width:465px}.multi{background:#14111a;border:1px solid #2c2435;color:#aaa1b2;border-radius:12px;padding:13px 5px;text-align:center;font-weight:850;cursor:pointer}.multi.active{background:#2b1b3d;border-color:#9252c4;color:#f1d5ff}.upgrade{width:100%;max-width:465px;margin-top:12px;padding:16px;border:0;border-radius:13px;background:linear-gradient(100deg,#6c3691,#382347);color:#fff;font-size:18px;font-weight:900;cursor:pointer}.upgrade:disabled{opacity:.5;cursor:not-allowed}.result{min-height:24px;margin-top:10px;text-align:center;color:var(--gold);font-weight:750;font-size:13px;white-space:pre-line}
 .targetlist{margin-top:22px;display:grid;grid-template-columns:repeat(5,minmax(115px,1fr));gap:12px}.role{background:linear-gradient(160deg,#1b1622,#100e14);border:1px solid #352b3e;border-radius:16px;padding:16px 10px;text-align:center;cursor:pointer;min-height:115px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:7px}.role:hover,.role.selected{border-color:#a855f7;box-shadow:0 0 18px #9b4ddc55}.role.disabled{opacity:.35;cursor:not-allowed}.role .icon{font-size:28px}.role strong{font-size:12px}.role small{font-size:10px;color:#a59bad}
@@ -363,7 +376,7 @@ main{padding:25px 30px;min-width:0}.top{display:flex;justify-content:space-betwe
 </section>
 <section id="upgraderContent" {% if blocked %}style="opacity:.35;pointer-events:none"{% endif %}>
 <div class="grid">
-<section class="panel current-panel"><h2>Current role</h2><div class="picked"><div class="symbol" style="color:{{ current.color }}">{{ current.icon }}</div><strong>{{ current.name|upper }}</strong><small>Your highest Galaxy rank</small></div><div class="inventory-under"><div class="inventory-heading">▦ INVENTORY</div>{% if inventory %}{% for item in inventory %}<button type="button" class="inventory-item stake-option" data-name="{{ item.name }}" data-index="{{ item.index }}" style="width:100%;text-align:left;cursor:pointer;color:inherit"><span style="color:{{ item.color }}">{{ item.icon }}</span><strong>{{ item.name }}</strong>{% if item.is_highest %}<small>ACTIVE</small>{% endif %}</button>{% endfor %}<div class="muted" style="font-size:10px;margin-top:7px">Click a role to choose what you put at stake.</div>{% else %}<div class="muted" style="font-size:12px">No Galaxy roles found.</div>{% endif %}</div></section>
+<section class="panel current-panel"><h2>Current role</h2><div class="picked"><div class="symbol" style="color:{{ current.color }}">{{ current.icon }}</div><strong>{{ current.name|upper }}</strong><small>{% if current_index is not none %}Your highest Galaxy rank{% else %}You have no Galaxy rank{% endif %}</small></div><div class="inventory-under"><div class="inventory-heading">▦ INVENTORY</div>{% if inventory %}{% for item in inventory %}<button type="button" class="inventory-item stake-option" data-name="{{ item.name }}" data-index="{{ item.index }}" style="width:100%;text-align:left;cursor:pointer;color:inherit"><span style="color:{{ item.color }}">{{ item.icon }}</span><strong>{{ item.name }}</strong>{% if item.is_highest %}<small>ACTIVE</small>{% endif %}</button>{% endfor %}<div class="muted" style="font-size:10px;margin-top:7px">Click a role to choose what you put at stake.</div>{% else %}<div class="muted" style="font-size:12px">No Galaxy roles found.</div>{% endif %}</div></section>
 <section class="middle">
 <div class="wheelarea"><div class="ticks"></div><div class="pointer"></div><div class="ring" id="ring"></div><div class="center"><div class="chance" id="chance">0.00<small>%</small></div><div class="caption">chance</div></div></div>
 <div class="multis">
@@ -379,19 +392,19 @@ main{padding:25px 30px;min-width:0}.top{display:flex;justify-content:space-betwe
 <input type="hidden" name="multiplier" id="multiplierInput" value="2">
 <button class="upgrade" id="upgrade" type="submit" disabled>Choose a role to stake</button>
 </form>
-<div class="result" id="result">{{ result or "Choose a role in your Inventory to stake, then choose a higher target." }}</div>
+<div class="result" id="result">{{ result or "Choose a role in your Inventory to stake, then choose any role you don't own." }}</div>
 </section>
 <section class="panel target"><h2>Role you want to gamble for</h2><div class="picked" id="targetEmpty"><div class="symbol">✧</div><strong>Pick a target below</strong></div><div class="picked" id="targetPicked" style="display:none"><div class="symbol" id="targetIcon">✦</div><strong id="targetName"></strong><small>Selected target role</small></div></section>
 </div>
-<h2 class="choose-heading">CHOOSE A HIGHER ROLE TO WIN</h2><div class="targetlist" id="targetlist">
+<h2 class="choose-heading">CHOOSE A ROLE TO WIN</h2><div class="targetlist" id="targetlist">
 {% for rank in available %}
 <div class="role" data-name="{{ rank.name }}" data-index="{{ loop.index0 }}" data-chance="{{ rank.chance }}" data-color="{{ rank.color }}" data-icon="{{ rank.icon }}">
 <div class="icon" style="color:{{ rank.color }}">{{ rank.icon }}</div><strong>{{ rank.name|upper }}</strong><small>Base chance {{ rank.chance }}%</small>
 </div>
 {% endfor %}
-{% if not available %}<div class="panel" style="grid-column:1/-1;min-height:110px"><div class="empty">You already have the highest Galaxy rank. No higher target is available.</div></div>{% endif %}
+{% if not available %}<div class="panel" style="grid-column:1/-1;min-height:110px"><div class="empty">No target roles are available.</div></div>{% endif %}
 </div>
-<div class="note">Choose an owned role in Inventory to stake. A win swaps only that role for your selected higher role; a loss removes only the staked role. Your other roles stay untouched.</div>
+<div class="note">Choose an owned role in Inventory to stake. A win swaps only that role for your selected target role; a loss removes only the staked role. Your other roles stay untouched.</div>
 </section>
 {% endif %}
 
@@ -407,42 +420,54 @@ targetCards.forEach(card => { card.style.display = "none"; });
 let selected = null, selectedStake = null, multiplier = 2, rotation = 0, busy = false;
 const historyRows = {{ history|tojson }};
 const allRoles = {{ all_roles|tojson }};
+const serverChances = {{ chances|tojson }};
+const ownedRoles = stakeOptions.map(x => x.dataset.name);
 
-function chanceFor(base, mult) {
-  return Math.max(1, base * 2 / mult);
+function drawWheel(value) {
+  const ring = document.getElementById("ring");
+  if (!ring) return;
+  document.getElementById("chance").innerHTML = value.toFixed(2) + '<small>%</small>';
+  const blackEnd = 360 - value * 3.6;
+  // 0deg is 12 o'clock for both this gradient and the pointer. Purple = WIN.
+  ring.style.background =
+    `conic-gradient(from 0deg,#08070d 0deg ${blackEnd}deg,#a855f7 ${blackEnd}deg 360deg)`;
 }
 function updateChance() {
-  const card = targetCards.find(x => x.dataset.name === selected);
-  const value = card ? chanceFor(Number(card.dataset.chance), multiplier) : 0;
-  document.getElementById("chance").innerHTML = value.toFixed(2) + '<small>%</small>';
-  const purpleAngle = value * 3.6;
-  const blackEnd = 360 - purpleAngle;
-  document.getElementById("ring").style.background =
-    `conic-gradient(from -90deg,#08070d 0deg ${blackEnd}deg,#a855f7 ${blackEnd}deg 360deg)`;
+  drawWheel(selected ? serverChances[selected][multiplier] : 0);
+}
+// Where the pointer stops: inside the section matching the server's result,
+// kept slightly away from the edges so the colour is never ambiguous.
+function landingAngle(outcome, chance, roll) {
+  const won = outcome === "WIN";
+  const size = (won ? chance : 100 - chance) * 3.6;
+  const start = won ? 360 - chance * 3.6 : 0;
+  const offset = (won ? roll : roll - chance) * 3.6;
+  const margin = Math.min(2, size * 0.25);
+  return start + Math.min(size - margin, Math.max(margin, offset));
 }
 function chooseStake(option) {
   if (isBlocked || busy) return;
   selectedStake = option.dataset.name;
-  const stakeIndex = Number(option.dataset.index);
   stakeOptions.forEach(x => x.classList.toggle("selected", x === option));
   document.getElementById("stakeInput").value = selectedStake;
   selected = null;
   document.getElementById("targetInput").value = "";
   document.getElementById("targetEmpty").style.display = "block";
   document.getElementById("targetPicked").style.display = "none";
+  let anyAvailable = false;
   targetCards.forEach(card => {
-    const higherThanStake = Number(card.dataset.index) < stakeIndex;
-    const alreadyOwned = stakeOptions.some(x => x.dataset.name === card.dataset.name);
-    const available = higherThanStake && !alreadyOwned;
+    const available = card.dataset.name !== selectedStake && !ownedRoles.includes(card.dataset.name);
+    anyAvailable = anyAvailable || available;
     card.style.display = available ? "flex" : "none";
     card.classList.remove("selected");
     card.setAttribute("aria-disabled", available ? "false" : "true");
   });
   document.getElementById("upgrade").disabled = true;
-  document.getElementById("upgrade").textContent = "Choose a higher target";
-  document.getElementById("result").textContent = targetCards.some(card => Number(card.dataset.index) < stakeIndex && !stakeOptions.some(x => x.dataset.name === card.dataset.name))
-    ? `Staking ${selectedStake}. Now choose a higher role to win.`
-    : `${selectedStake} has no higher unowned target available.`;
+  document.getElementById("upgrade").textContent = "Choose a target";
+  document.getElementById("result").className = "result";
+  document.getElementById("result").textContent = anyAvailable
+    ? `Staking ${selectedStake}. Now choose a role to win.`
+    : "You already own every Galaxy role, so there is no target to win.";
   updateChance();
 }
 function choose(card) {
@@ -463,6 +488,7 @@ function choose(card) {
 stakeOptions.forEach(option => option.addEventListener("click", () => chooseStake(option)));
 targetCards.forEach(card => card.addEventListener("click", () => choose(card)));
 document.querySelectorAll(".multi").forEach(button => button.addEventListener("click", () => {
+  if (busy) return;  // never redraw the wheel during a spin
   multiplier = Number(button.dataset.m);
   document.getElementById("multiplierInput").value = String(multiplier);
   document.querySelectorAll(".multi").forEach(x => x.classList.toggle("active", x === button));
@@ -509,13 +535,9 @@ if (form) form.addEventListener("submit", async event => {
       setTimeout(finish, 6800);
     });
 
-    const chosenCard = targetCards.find(x => x.dataset.name === selected);
-    const actualChance = chanceFor(Number(chosenCard.dataset.chance), multiplier);
-    const purpleAngle = actualChance * 3.6;
-    // The purple sector is the winning slice; the black sector is the losing slice.
-    const targetAngle = data.outcome === "WIN"
-      ? 360 - purpleAngle / 2
-      : (360 - purpleAngle) / 2;
+    // Redraw with the exact percentage the server rolled against.
+    drawWheel(data.chance);
+    const targetAngle = landingAngle(data.outcome, data.chance, data.roll);
     const landing = (Math.floor(rotation / 360) + 7) * 360 + targetAngle;
     pointer.style.transform = `rotate(${landing}deg)`;
     rotation = landing;
@@ -554,6 +576,7 @@ function showPage(page) {
       '</div>' : '<div class="panel" style="height:auto;min-height:110px;margin-top:18px"><div class="empty">No spins yet. Your results will appear here.</div></div>');
   }
 }
+updateChance();
 document.querySelectorAll(".nav[data-page]").forEach(b => b.addEventListener("click", () => showPage(b.dataset.page)));
 </script>
 </body>
@@ -566,7 +589,10 @@ def rank_payload(rank):
 
 
 def make_page(user=None, member=None, current_index=None, blocked=None, result=None):
-    current = RANKS[current_index] if current_index is not None else RANKS[-1]
+    if current_index is not None:
+        current = RANKS[current_index]
+    else:
+        current = {"name": "No rank", "icon": "✧", "color": "#a69caf"}
     available = RANKS if current_index is not None and not blocked else []
     inventory = []
     if member is not None:
@@ -586,6 +612,7 @@ def make_page(user=None, member=None, current_index=None, blocked=None, result=N
         history=load_history(user["id"]) if user else [],
         all_roles=[rank_payload(r) for r in RANKS],
         inventory=inventory,
+        chances={r["name"]: {m: win_chance(i, m) for m in MULTIPLIERS} for i, r in enumerate(RANKS)},
         rolls_used=daily_spin_count(user["id"]) if user else 0,
         rolls_left=max(0, 10 - daily_spin_count(user["id"])) if user else 10,
     )
@@ -715,7 +742,7 @@ def spin():
             multiplier = int(request.form.get("multiplier", "2"))
         except ValueError:
             return "Invalid multiplier.", 400
-        if multiplier not in (2, 3, 5, 10):
+        if multiplier not in MULTIPLIERS:
             return "Invalid multiplier.", 400
 
         stake_name = request.form.get("stake", "")
@@ -727,8 +754,8 @@ def spin():
         if stake_role is None or stake_role not in member.roles:
             msg = "The staked role is no longer in your inventory. Refresh the page."
             return (jsonify(message=msg), 400) if request.headers.get("X-Requested-With") == "XMLHttpRequest" else (msg, 400)
-        if target_index >= stake_index:
-            msg = "Your target must be a higher Galaxy rank than the role you stake."
+        if target_index == stake_index:
+            msg = "Your target must be different from the role you stake."
             return (jsonify(message=msg), 400) if request.headers.get("X-Requested-With") == "XMLHttpRequest" else (msg, 400)
         target_role = member.guild.get_role(RANKS[target_index]["id"])
         if target_role is None:
@@ -739,8 +766,9 @@ def spin():
             return (jsonify(message=msg), 400) if request.headers.get("X-Requested-With") == "XMLHttpRequest" else (msg, 400)
 
         target_rank = RANKS[target_index]
-        chance = max(1.0, target_rank["chance"] * 2.0 / multiplier)
-        won = random.random() * 100 < chance
+        chance = win_chance(target_index, multiplier)
+        roll = random.random() * 100
+        won = roll < chance
         old_name = stake_name
         outcome = "WIN" if won else "LOSS"
         run_discord(resolve_stake(member, stake_index, target_index, won))
@@ -762,7 +790,7 @@ def spin():
             old_name, new_name
         )
         if request.headers.get("X-Requested-With") == "XMLHttpRequest":
-            return jsonify(outcome=outcome, message=message, new_rank=new_name)
+            return jsonify(outcome=outcome, message=message, new_rank=new_name, chance=chance, roll=roll)
         session["result"] = message
         return redirect("/")
     except Exception as exc:
