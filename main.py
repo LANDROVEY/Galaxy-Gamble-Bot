@@ -157,27 +157,37 @@ async def change_to_client(member):
 
 
 async def resolve_stake(member, stake_index, target_index, won):
-    """Remove only the staked role; on a win, grant the chosen target role."""
+    """
+    Win: swap the staked role for the target. Loss: move the staked role down one rank.
+    Returns the index of the role granted, or None if nothing new was granted.
+    """
     guild = member.guild
     stake_role = guild.get_role(RANKS[stake_index]["id"])
     if stake_role is None or stake_role not in member.roles:
         raise RuntimeError("The role you selected to stake is no longer in your inventory. Refresh the page.")
-    if won:
-        target_role = guild.get_role(RANKS[target_index]["id"])
-        if target_role is None:
-            raise RuntimeError(f"Discord role is missing: {RANKS[target_index]['name']}")
-        if target_role in member.roles:
-            raise RuntimeError("You already own that target role. Refresh your inventory.")
-        # Grant first so a permission/API failure cannot destroy the staked role.
-        await member.add_roles(target_role, reason="Galaxy Gamble: won role upgrade")
-        try:
-            await member.remove_roles(stake_role, reason="Galaxy Gamble: staked role exchanged")
-        except discord.HTTPException:
-            # Undo the grant so a failed spin never leaves the player with both roles.
-            await member.remove_roles(target_role, reason="Galaxy Gamble: exchange failed, undoing")
-            raise
-    else:
-        await member.remove_roles(stake_role, reason="Galaxy Gamble: lost staked role")
+
+    # RANKS is highest first, so one rank down is the next index.
+    new_index = target_index if won else stake_index + 1
+    new_role = None
+    if new_index < len(RANKS):
+        new_role = guild.get_role(RANKS[new_index]["id"])
+        if new_role is None:
+            raise RuntimeError(f"Discord role is missing: {RANKS[new_index]['name']}")
+        if new_role in member.roles:
+            if won:
+                raise RuntimeError("You already own that target role. Refresh your inventory.")
+            new_role = None  # already owns the rank below, so only the stake is removed
+
+    # Grant first so a permission/API failure cannot destroy the staked role.
+    if new_role is not None:
+        await member.add_roles(new_role, reason="Galaxy Gamble: spin result")
+    try:
+        await member.remove_roles(stake_role, reason="Galaxy Gamble: staked role")
+    except discord.HTTPException:
+        if new_role is not None:
+            await member.remove_roles(new_role, reason="Galaxy Gamble: exchange failed, undoing")
+        raise
+    return new_index if new_role is not None else None
 
 
 @bot.tree.command(name="gamble", description="Open the Galaxy Gamble website")
@@ -404,7 +414,7 @@ main{padding:25px 30px;min-width:0}.top{display:flex;justify-content:space-betwe
 {% endfor %}
 {% if not available %}<div class="panel" style="grid-column:1/-1;min-height:110px"><div class="empty">No target roles are available.</div></div>{% endif %}
 </div>
-<div class="note">Choose an owned role in Inventory to stake. A win swaps only that role for your selected target role; a loss removes only the staked role. Your other roles stay untouched.</div>
+<div class="note">Choose an owned role in Inventory to stake. A win swaps only that role for your selected target role; a loss demotes the staked role by one rank. Your other roles stay untouched.</div>
 </section>
 {% endif %}
 
@@ -456,7 +466,9 @@ function chooseStake(option) {
   document.getElementById("targetPicked").style.display = "none";
   let anyAvailable = false;
   targetCards.forEach(card => {
-    const available = card.dataset.name !== selectedStake && !ownedRoles.includes(card.dataset.name);
+    // The rank one below the stake is what a loss already gives, so it can't be a target.
+    const available = card.dataset.name !== selectedStake && !ownedRoles.includes(card.dataset.name)
+      && Number(card.dataset.index) !== Number(option.dataset.index) + 1;
     anyAvailable = anyAvailable || available;
     card.style.display = available ? "flex" : "none";
     card.classList.remove("selected");
@@ -467,7 +479,7 @@ function chooseStake(option) {
   document.getElementById("result").className = "result";
   document.getElementById("result").textContent = anyAvailable
     ? `Staking ${selectedStake}. Now choose a role to win.`
-    : "You already own every Galaxy role, so there is no target to win.";
+    : "There is no target available for this stake. Try another role.";
   updateChance();
 }
 function choose(card) {
@@ -757,6 +769,9 @@ def spin():
         if target_index == stake_index:
             msg = "Your target must be different from the role you stake."
             return (jsonify(message=msg), 400) if request.headers.get("X-Requested-With") == "XMLHttpRequest" else (msg, 400)
+        if target_index == stake_index + 1:
+            msg = "You can't target the rank directly below your stake, because a loss gives you that rank anyway."
+            return (jsonify(message=msg), 400) if request.headers.get("X-Requested-With") == "XMLHttpRequest" else (msg, 400)
         target_role = member.guild.get_role(RANKS[target_index]["id"])
         if target_role is None:
             msg = "The selected target role is missing from the server."
@@ -771,7 +786,7 @@ def spin():
         won = roll < chance
         old_name = stake_name
         outcome = "WIN" if won else "LOSS"
-        run_discord(resolve_stake(member, stake_index, target_index, won))
+        granted = run_discord(resolve_stake(member, stake_index, target_index, won))
         if won:
             new_name = target_rank["name"]
             message = (
@@ -779,9 +794,14 @@ def spin():
                 f"Win chance: {chance:.2f}% ({multiplier}x)"
             )
         else:
-            new_name = "Staked role lost; other roles unchanged"
+            if granted is not None:
+                new_name = RANKS[granted]["name"]
+                change = f"You were demoted from {stake_name} to {new_name}."
+            else:
+                new_name = "Staked role lost"
+                change = f"You lost {stake_name}."
             message = (
-                f"💔 YOU LOST!\nYou lost only {stake_name}. Your other roles stayed untouched.\n"
+                f"💔 YOU LOST!\n{change} Your other roles stayed untouched.\n"
                 f"Win chance was {chance:.2f}% ({multiplier}x)"
             )
 
