@@ -11,7 +11,7 @@ from urllib.parse import urlencode
 import discord
 from discord.ext import commands
 from discord import app_commands
-from flask import Flask, request, redirect, session, render_template_string, abort
+from flask import Flask, request, redirect, session, render_template_string, abort, jsonify
 import requests
 
 # ============================================================
@@ -306,6 +306,8 @@ main{padding:25px 30px;min-width:0}.top{display:flex;justify-content:space-betwe
 .daily-track{height:9px;background:#0b0811;border-radius:99px;overflow:hidden;margin-top:12px;border:1px solid #38264b}
 .daily-track span{display:block;height:100%;background:linear-gradient(90deg,#8b42e8,#d7a4ff);border-radius:99px;box-shadow:0 0 12px #a855f7}
 .daily-meter p{margin:9px 0 0;color:#a99ab8;font-size:12px}
+
+.current-panel{gap:14px}.inventory-under{border-top:1px solid #30263d;padding-top:14px;margin-top:2px}.inventory-heading{font-size:11px;letter-spacing:2px;font-weight:900;color:#c7a5f5;margin-bottom:9px}.inventory-item{display:flex;align-items:center;gap:8px;padding:7px 9px;margin:5px 0;background:#191421;border:1px solid #30263d;border-radius:9px;font-size:12px}.inventory-item strong{font-size:11px}.inventory-item small{margin-left:auto;color:#e8c16b;font-size:9px;letter-spacing:1px}.choose-heading{margin:22px 0 -10px;color:#c7a5f5;font-size:12px;letter-spacing:2px}.ring{transition:transform 6.5s cubic-bezier(.08,.78,.08,1)}.result{min-height:30px;font-size:15px}.result.win{color:#c78cff;text-shadow:0 0 14px #a855f788}.result.loss{color:#e8e3ec}
 </style>
 </head>
 <body>
@@ -342,7 +344,7 @@ main{padding:25px 30px;min-width:0}.top{display:flex;justify-content:space-betwe
 </section>
 <section id="upgraderContent" {% if blocked %}style="opacity:.35;pointer-events:none"{% endif %}>
 <div class="grid">
-<section class="panel"><h2>Current role</h2><div class="picked"><div class="symbol" style="color:{{ current.color }}">{{ current.icon }}</div><strong>{{ current.name|upper }}</strong><small>Your highest Galaxy rank</small></div></section>
+<section class="panel current-panel"><h2>Current role</h2><div class="picked"><div class="symbol" style="color:{{ current.color }}">{{ current.icon }}</div><strong>{{ current.name|upper }}</strong><small>Your highest Galaxy rank</small></div><div class="inventory-under"><div class="inventory-heading">▦ INVENTORY</div>{% if inventory %}{% for item in inventory %}<div class="inventory-item"><span style="color:{{ item.color }}">{{ item.icon }}</span><strong>{{ item.name }}</strong>{% if item.is_highest %}<small>ACTIVE</small>{% endif %}</div>{% endfor %}{% else %}<div class="muted" style="font-size:12px">No Galaxy roles found.</div>{% endif %}</div></section>
 <section class="middle">
 <div class="wheelarea"><div class="ticks"></div><div class="pointer"></div><div class="ring" id="ring"></div><div class="center"><div class="chance" id="chance">0.00<small>%</small></div><div class="caption">chance</div></div></div>
 <div class="multis">
@@ -357,11 +359,11 @@ main{padding:25px 30px;min-width:0}.top{display:flex;justify-content:space-betwe
 <input type="hidden" name="multiplier" id="multiplierInput" value="2">
 <button class="upgrade" id="upgrade" type="submit" disabled>Choose a target below</button>
 </form>
-<div class="result" id="result">{{ result or "Select a higher Galaxy rank below." }}</div>
+<div class="result" id="result">{{ result or "Choose the role you want to gamble for below." }}</div>
 </section>
-<section class="panel target"><h2>Target</h2><div class="picked" id="targetEmpty"><div class="symbol">✧</div><strong>Pick a target below</strong></div><div class="picked" id="targetPicked" style="display:none"><div class="symbol" id="targetIcon">✦</div><strong id="targetName"></strong><small>Selected target role</small></div></section>
+<section class="panel target"><h2>Role you want to gamble for</h2><div class="picked" id="targetEmpty"><div class="symbol">✧</div><strong>Pick a target below</strong></div><div class="picked" id="targetPicked" style="display:none"><div class="symbol" id="targetIcon">✦</div><strong id="targetName"></strong><small>Selected target role</small></div></section>
 </div>
-<div class="targetlist" id="targetlist">
+<h2 class="choose-heading">CHOOSE THE ROLE YOU WANT TO GAMBLE FOR</h2><div class="targetlist" id="targetlist">
 {% for rank in available %}
 <div class="role" data-name="{{ rank.name }}" data-chance="{{ rank.chance }}" data-color="{{ rank.color }}" data-icon="{{ rank.icon }}">
 <div class="icon" style="color:{{ rank.color }}">{{ rank.icon }}</div><strong>{{ rank.name|upper }}</strong><small>Base chance {{ rank.chance }}%</small>
@@ -406,7 +408,7 @@ function choose(card) {
   document.getElementById("targetInput").value = selected;
   document.getElementById("upgrade").disabled = false;
   document.getElementById("upgrade").textContent = "🎰 UPGRADE";
-  document.getElementById("result").textContent = "Target selected: " + selected;
+  document.getElementById("result").textContent = "Ready. Spin to find out your result.";
   updateChance();
 }
 targetCards.forEach(card => card.addEventListener("click", () => choose(card)));
@@ -417,15 +419,59 @@ document.querySelectorAll(".multi").forEach(button => button.addEventListener("c
   updateChance();
 }));
 const form = document.getElementById("spinForm");
-if (form) form.addEventListener("submit", event => {
-  if (!selected || busy || isBlocked) { event.preventDefault(); return; }
+if (form) form.addEventListener("submit", async event => {
+  event.preventDefault();
+  if (!selected || busy || isBlocked) return;
   busy = true;
   const button = document.getElementById("upgrade");
+  const resultBox = document.getElementById("result");
+  const ring = document.getElementById("ring");
   button.disabled = true;
   button.textContent = "SPINNING...";
-  document.getElementById("result").textContent = "The wheel is spinning…";
-  rotation += 1440 + Math.random() * 360;
-  document.getElementById("ring").style.transform = `rotate(${rotation}deg)`;
+  resultBox.className = "result";
+  resultBox.textContent = "";
+
+  // The server decides the outcome first, but the page reveals it only
+  // after the wheel has completed its longer animation.
+  const animationDone = new Promise(resolve => {
+    ring.addEventListener("transitionend", resolve, {once:true});
+    setTimeout(resolve, 7200);
+  });
+  const spinRequest = fetch("/spin", {
+    method: "POST",
+    body: new FormData(form),
+    headers: {"X-Requested-With": "XMLHttpRequest"}
+  });
+  const winAngle = 112.5;
+  const lossAngle = 270;
+  const landing = (Math.floor(rotation / 360) + 7) * 360 + (Math.random() < 0.5 ? winAngle : lossAngle);
+  ring.style.transform = `rotate(${landing}deg)`;
+  rotation = landing;
+
+  try {
+    const response = await spinRequest;
+    if (!response.ok) {
+      const body = await response.json().catch(() => ({}));
+      await animationDone;
+      resultBox.textContent = body.message || "The spin could not be completed. Please refresh and try again.";
+      button.textContent = "TRY AGAIN";
+      busy = false;
+      button.disabled = false;
+      return;
+    }
+    const data = await response.json();
+    await animationDone;
+    // The wheel's purple segment represents a win; black represents a loss.
+    resultBox.className = "result " + (data.outcome === "WIN" ? "win" : "loss");
+    resultBox.textContent = data.outcome === "WIN" ? "✦ YOU WON! ✦" : "✦ YOU LOST ✦";
+    button.textContent = "RESULT CONFIRMED";
+    setTimeout(() => window.location.reload(), 2200);
+  } catch (error) {
+    resultBox.textContent = "Connection error. Refresh to check your roles.";
+    button.textContent = "REFRESH PAGE";
+    button.disabled = false;
+    busy = false;
+  }
 });
 function showPage(page) {
   document.querySelectorAll(".nav[data-page]").forEach(b => b.classList.toggle("active", b.dataset.page === page));
@@ -590,7 +636,10 @@ def spin():
     try:
         used_today = daily_spin_count(user_id)
         if used_today >= 10:
-            session["result"] = "⏳ Daily limit reached! You have used all 10 rolls. Your next 10 rolls unlock at 00:00 UTC."
+            limit_message = "Daily limit reached! Your next 10 rolls unlock at 00:00 UTC."
+            session["result"] = "⏳ " + limit_message
+            if request.headers.get("X-Requested-With") == "XMLHttpRequest":
+                return jsonify(message=limit_message), 429
             return redirect("/")
 
         member = run_discord(fetch_member(user_id))
@@ -648,10 +697,14 @@ def spin():
             user_id, target_rank["name"], multiplier, chance, outcome,
             old_name, new_name
         )
+        if request.headers.get("X-Requested-With") == "XMLHttpRequest":
+            return jsonify(outcome=outcome, message=message, new_rank=new_name)
         session["result"] = message
         return redirect("/")
     except Exception as exc:
         print("Spin processing error:", repr(exc))
+        if request.headers.get("X-Requested-With") == "XMLHttpRequest":
+            return jsonify(message="Something went wrong while processing the spin. Please try again."), 500
         return "Something went wrong while processing the spin. Please check the bot logs.", 500
     finally:
         with spin_lock:
