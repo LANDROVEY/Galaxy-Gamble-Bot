@@ -131,6 +131,23 @@ async def change_rank(member, new_index):
     await member.add_roles(target, reason="Galaxy Gamble rank update")
 
 
+async def change_to_client(member):
+    """On a loss from Notifications, replace the final rank with Client."""
+    guild = member.guild
+    client_role = guild.get_role(CLIENT_ROLE_ID)
+    if client_role is None:
+        raise RuntimeError("Discord Client role is missing.")
+    rank_roles = [
+        role for rank in RANKS
+        if (role := guild.get_role(rank["id"])) is not None
+    ]
+    held_rank_roles = [role for role in rank_roles if role in member.roles]
+    if held_rank_roles:
+        await member.remove_roles(*held_rank_roles, reason="Galaxy Gamble lost at Notifications")
+    if client_role not in member.roles:
+        await member.add_roles(client_role, reason="Galaxy Gamble lost at Notifications")
+
+
 @bot.tree.command(name="gamble", description="Open the Galaxy Gamble website")
 async def gamble(interaction: discord.Interaction):
     await interaction.response.defer(ephemeral=True)
@@ -230,6 +247,17 @@ def load_history(user_id, limit=30):
             (str(user_id), int(limit)),
         ).fetchall()
     return [dict(row) for row in rows]
+
+
+def daily_spin_count(user_id):
+    # Daily limit resets at 00:00 UTC.
+    today = datetime.now(timezone.utc).date().isoformat()
+    with db() as conn:
+        row = conn.execute(
+            "SELECT COUNT(*) AS total FROM spin_history WHERE user_id=? AND created_at LIKE ?",
+            (str(user_id), today + "%"),
+        ).fetchone()
+    return int(row["total"])
 
 
 # ---------------- Flask website ----------------
@@ -545,6 +573,10 @@ def spin():
         spin_locks.add(user_id)
 
     try:
+        used_today = daily_spin_count(user_id)
+        if used_today >= 10:
+            return "You have used all 10 rolls for today. Your rolls reset at 00:00 UTC.", 429
+
         member = run_discord(fetch_member(user_id))
         allowed, current, reason = eligibility(member)
         if not allowed:
@@ -572,22 +604,33 @@ def spin():
         if won:
             new_index = target_index
             outcome = "WIN"
+            new_name = RANKS[new_index]["name"]
             message = (
-                f"🎉 YOU WON!\nYou received {target_rank['name']}.\n"
+                f"🎉 YOU WON!\\nYou received {new_name}.\\n"
                 f"Win chance: {chance:.2f}% ({multiplier}x)"
             )
+            run_discord(change_rank(member, new_index))
         else:
-            new_index = min(current + 1, len(RANKS) - 1)
             outcome = "LOSS"
-            message = (
-                f"💔 YOU LOST!\nYou dropped to {RANKS[new_index]['name']}.\n"
-                f"Win chance was {chance:.2f}% ({multiplier}x)"
-            )
+            if current == len(RANKS) - 1:
+                run_discord(change_to_client(member))
+                new_name = "Client"
+                message = (
+                    "💔 YOU LOST!\\nYou lost Notifications and received the Client role.\\n"
+                    f"Win chance was {chance:.2f}% ({multiplier}x)"
+                )
+            else:
+                new_index = current + 1
+                new_name = RANKS[new_index]["name"]
+                run_discord(change_rank(member, new_index))
+                message = (
+                    f"💔 YOU LOST!\\nYou dropped to {new_name}.\\n"
+                    f"Win chance was {chance:.2f}% ({multiplier}x)"
+                )
 
-        run_discord(change_rank(member, new_index))
         save_history(
             user_id, target_rank["name"], multiplier, chance, outcome,
-            old_name, RANKS[new_index]["name"]
+            old_name, new_name
         )
         session["result"] = message
         return redirect("/")
