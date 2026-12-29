@@ -148,6 +148,25 @@ async def change_to_client(member):
         await member.add_roles(client_role, reason="Galaxy Gamble lost at Notifications")
 
 
+async def resolve_stake(member, stake_index, target_index, won):
+    """Remove only the staked role; on a win, grant the chosen higher role."""
+    guild = member.guild
+    stake_role = guild.get_role(RANKS[stake_index]["id"])
+    if stake_role is None or stake_role not in member.roles:
+        raise RuntimeError("The role you selected to stake is no longer in your inventory. Refresh the page.")
+    if won:
+        target_role = guild.get_role(RANKS[target_index]["id"])
+        if target_role is None:
+            raise RuntimeError(f"Discord role is missing: {RANKS[target_index]['name']}")
+        if target_role in member.roles:
+            raise RuntimeError("You already own that target role. Refresh your inventory.")
+        # Grant first so a permission/API failure cannot destroy the staked role.
+        await member.add_roles(target_role, reason="Galaxy Gamble: won role upgrade")
+        await member.remove_roles(stake_role, reason="Galaxy Gamble: staked role upgraded")
+    else:
+        await member.remove_roles(stake_role, reason="Galaxy Gamble: lost staked role")
+
+
 @bot.tree.command(name="gamble", description="Open the Galaxy Gamble website")
 async def gamble(interaction: discord.Interaction):
     await interaction.response.defer(ephemeral=True)
@@ -307,7 +326,7 @@ main{padding:25px 30px;min-width:0}.top{display:flex;justify-content:space-betwe
 .daily-track span{display:block;height:100%;background:linear-gradient(90deg,#8b42e8,#d7a4ff);border-radius:99px;box-shadow:0 0 12px #a855f7}
 .daily-meter p{margin:9px 0 0;color:#a99ab8;font-size:12px}
 
-.current-panel{gap:14px}.inventory-under{border-top:1px solid #30263d;padding-top:14px;margin-top:2px}.inventory-heading{font-size:11px;letter-spacing:2px;font-weight:900;color:#c7a5f5;margin-bottom:9px}.inventory-item{display:flex;align-items:center;gap:8px;padding:7px 9px;margin:5px 0;background:#191421;border:1px solid #30263d;border-radius:9px;font-size:12px}.inventory-item strong{font-size:11px}.inventory-item small{margin-left:auto;color:#e8c16b;font-size:9px;letter-spacing:1px}.choose-heading{margin:22px 0 -10px;color:#c7a5f5;font-size:12px;letter-spacing:2px}.ring{transition:none}.result{min-height:30px;font-size:15px}.result.win{color:#c78cff;text-shadow:0 0 14px #a855f788}.result.loss{color:#e8e3ec}
+.current-panel{gap:14px}.inventory-under{border-top:1px solid #30263d;padding-top:14px;margin-top:2px}.inventory-heading{font-size:11px;letter-spacing:2px;font-weight:900;color:#c7a5f5;margin-bottom:9px}.inventory-item{display:flex;align-items:center;gap:8px;padding:7px 9px;margin:5px 0;background:#191421;border:1px solid #30263d;border-radius:9px;font-size:12px}.inventory-item strong{font-size:11px}.inventory-item small{margin-left:auto;color:#e8c16b;font-size:9px;letter-spacing:1px}.stake-option:hover,.stake-option.selected{border-color:#a855f7;background:#261735;box-shadow:0 0 12px #a855f744}.stake-option:focus-visible{outline:2px solid #c78cff;outline-offset:2px}.choose-heading{margin:22px 0 -10px;color:#c7a5f5;font-size:12px;letter-spacing:2px}.ring{transition:none}.result{min-height:30px;font-size:15px}.result.win{color:#c78cff;text-shadow:0 0 14px #a855f788}.result.loss{color:#e8e3ec}
 </style>
 </head>
 <body>
@@ -344,7 +363,7 @@ main{padding:25px 30px;min-width:0}.top{display:flex;justify-content:space-betwe
 </section>
 <section id="upgraderContent" {% if blocked %}style="opacity:.35;pointer-events:none"{% endif %}>
 <div class="grid">
-<section class="panel current-panel"><h2>Current role</h2><div class="picked"><div class="symbol" style="color:{{ current.color }}">{{ current.icon }}</div><strong>{{ current.name|upper }}</strong><small>Your highest Galaxy rank</small></div><div class="inventory-under"><div class="inventory-heading">▦ INVENTORY</div>{% if inventory %}{% for item in inventory %}<div class="inventory-item"><span style="color:{{ item.color }}">{{ item.icon }}</span><strong>{{ item.name }}</strong>{% if item.is_highest %}<small>ACTIVE</small>{% endif %}</div>{% endfor %}{% else %}<div class="muted" style="font-size:12px">No Galaxy roles found.</div>{% endif %}</div></section>
+<section class="panel current-panel"><h2>Current role</h2><div class="picked"><div class="symbol" style="color:{{ current.color }}">{{ current.icon }}</div><strong>{{ current.name|upper }}</strong><small>Your highest Galaxy rank</small></div><div class="inventory-under"><div class="inventory-heading">▦ INVENTORY</div>{% if inventory %}{% for item in inventory %}<button type="button" class="inventory-item stake-option" data-name="{{ item.name }}" data-index="{{ item.index }}" style="width:100%;text-align:left;cursor:pointer;color:inherit"><span style="color:{{ item.color }}">{{ item.icon }}</span><strong>{{ item.name }}</strong>{% if item.is_highest %}<small>ACTIVE</small>{% endif %}</button>{% endfor %}<div class="muted" style="font-size:10px;margin-top:7px">Click a role to choose what you put at stake.</div>{% else %}<div class="muted" style="font-size:12px">No Galaxy roles found.</div>{% endif %}</div></section>
 <section class="middle">
 <div class="wheelarea"><div class="ticks"></div><div class="pointer"></div><div class="ring" id="ring"></div><div class="center"><div class="chance" id="chance">0.00<small>%</small></div><div class="caption">chance</div></div></div>
 <div class="multis">
@@ -355,23 +374,24 @@ main{padding:25px 30px;min-width:0}.top{display:flex;justify-content:space-betwe
 </div>
 <form action="/spin" method="POST" id="spinForm">
 <input type="hidden" name="csrf" value="{{ csrf }}">
+<input type="hidden" name="stake" id="stakeInput">
 <input type="hidden" name="target" id="targetInput">
 <input type="hidden" name="multiplier" id="multiplierInput" value="2">
-<button class="upgrade" id="upgrade" type="submit" disabled>Choose a target below</button>
+<button class="upgrade" id="upgrade" type="submit" disabled>Choose a role to stake</button>
 </form>
-<div class="result" id="result">{{ result or "Choose the role you want to gamble for below." }}</div>
+<div class="result" id="result">{{ result or "Choose a role in your Inventory to stake, then choose a higher target." }}</div>
 </section>
 <section class="panel target"><h2>Role you want to gamble for</h2><div class="picked" id="targetEmpty"><div class="symbol">✧</div><strong>Pick a target below</strong></div><div class="picked" id="targetPicked" style="display:none"><div class="symbol" id="targetIcon">✦</div><strong id="targetName"></strong><small>Selected target role</small></div></section>
 </div>
-<h2 class="choose-heading">CHOOSE THE ROLE YOU WANT TO GAMBLE FOR</h2><div class="targetlist" id="targetlist">
+<h2 class="choose-heading">CHOOSE A HIGHER ROLE TO WIN</h2><div class="targetlist" id="targetlist">
 {% for rank in available %}
-<div class="role" data-name="{{ rank.name }}" data-chance="{{ rank.chance }}" data-color="{{ rank.color }}" data-icon="{{ rank.icon }}">
+<div class="role" data-name="{{ rank.name }}" data-index="{{ loop.index0 }}" data-chance="{{ rank.chance }}" data-color="{{ rank.color }}" data-icon="{{ rank.icon }}">
 <div class="icon" style="color:{{ rank.color }}">{{ rank.icon }}</div><strong>{{ rank.name|upper }}</strong><small>Base chance {{ rank.chance }}%</small>
 </div>
 {% endfor %}
 {% if not available %}<div class="panel" style="grid-column:1/-1;min-height:110px"><div class="empty">You already have the highest Galaxy rank. No higher target is available.</div></div>{% endif %}
 </div>
-<div class="note">A win gives you the selected rank. A loss drops you one rank. Discord rank roles are updated automatically.</div>
+<div class="note">Choose an owned role in Inventory to stake. A win swaps only that role for your selected higher role; a loss removes only the staked role. Your other roles stay untouched.</div>
 </section>
 {% endif %}
 
@@ -382,22 +402,51 @@ const currentRank = {{ current_index if current_index is not none else -1 }};
 const isBlocked = {{ "true" if blocked else "false" }};
 const pageSections = document.getElementById("upgraderContent");
 const targetCards = [...document.querySelectorAll("#targetlist .role[data-name]")];
-let selected = null, multiplier = 2, rotation = 0, busy = false;
+const stakeOptions = [...document.querySelectorAll(".stake-option")];
+targetCards.forEach(card => { card.style.display = "none"; });
+let selected = null, selectedStake = null, multiplier = 2, rotation = 0, busy = false;
 const historyRows = {{ history|tojson }};
 const allRoles = {{ all_roles|tojson }};
 
 function chanceFor(base, mult) {
-  // The selected role supplies the 10–40% base chance.
-  // Higher multipliers make the upgrade harder: 2x keeps base odds.
   return Math.max(1, base * 2 / mult);
 }
 function updateChance() {
   const card = targetCards.find(x => x.dataset.name === selected);
   const value = card ? chanceFor(Number(card.dataset.chance), multiplier) : 0;
   document.getElementById("chance").innerHTML = value.toFixed(2) + '<small>%</small>';
+  const purpleAngle = value * 3.6;
+  const blackEnd = 360 - purpleAngle;
+  document.getElementById("ring").style.background =
+    `conic-gradient(from -90deg,#08070d 0deg ${blackEnd}deg,#a855f7 ${blackEnd}deg 360deg)`;
+}
+function chooseStake(option) {
+  if (isBlocked || busy) return;
+  selectedStake = option.dataset.name;
+  const stakeIndex = Number(option.dataset.index);
+  stakeOptions.forEach(x => x.classList.toggle("selected", x === option));
+  document.getElementById("stakeInput").value = selectedStake;
+  selected = null;
+  document.getElementById("targetInput").value = "";
+  document.getElementById("targetEmpty").style.display = "block";
+  document.getElementById("targetPicked").style.display = "none";
+  targetCards.forEach(card => {
+    const higherThanStake = Number(card.dataset.index) < stakeIndex;
+    const alreadyOwned = stakeOptions.some(x => x.dataset.name === card.dataset.name);
+    const available = higherThanStake && !alreadyOwned;
+    card.style.display = available ? "flex" : "none";
+    card.classList.remove("selected");
+    card.setAttribute("aria-disabled", available ? "false" : "true");
+  });
+  document.getElementById("upgrade").disabled = true;
+  document.getElementById("upgrade").textContent = "Choose a higher target";
+  document.getElementById("result").textContent = targetCards.some(card => Number(card.dataset.index) < stakeIndex && !stakeOptions.some(x => x.dataset.name === card.dataset.name))
+    ? `Staking ${selectedStake}. Now choose a higher role to win.`
+    : `${selectedStake} has no higher unowned target available.`;
+  updateChance();
 }
 function choose(card) {
-  if (isBlocked || busy) return;
+  if (isBlocked || busy || !selectedStake || card.style.display === "none") return;
   selected = card.dataset.name;
   targetCards.forEach(x => x.classList.toggle("selected", x === card));
   document.getElementById("targetEmpty").style.display = "none";
@@ -408,9 +457,10 @@ function choose(card) {
   document.getElementById("targetInput").value = selected;
   document.getElementById("upgrade").disabled = false;
   document.getElementById("upgrade").textContent = "🎰 UPGRADE";
-  document.getElementById("result").textContent = "Ready. Spin to find out your result.";
+  document.getElementById("result").textContent = `Staking ${selectedStake} for ${selected}.`;
   updateChance();
 }
+stakeOptions.forEach(option => option.addEventListener("click", () => chooseStake(option)));
 targetCards.forEach(card => card.addEventListener("click", () => choose(card)));
 document.querySelectorAll(".multi").forEach(button => button.addEventListener("click", () => {
   multiplier = Number(button.dataset.m);
@@ -421,7 +471,7 @@ document.querySelectorAll(".multi").forEach(button => button.addEventListener("c
 const form = document.getElementById("spinForm");
 if (form) form.addEventListener("submit", async event => {
   event.preventDefault();
-  if (!selected || busy || isBlocked) return;
+  if (!selected || !selectedStake || busy || isBlocked) return;
   busy = true;
   const button = document.getElementById("upgrade");
   const resultBox = document.getElementById("result");
@@ -459,9 +509,13 @@ if (form) form.addEventListener("submit", async event => {
       setTimeout(finish, 6800);
     });
 
-    const winAngle = 112.5;
-    const lossAngle = 270;
-    const targetAngle = data.outcome === "WIN" ? winAngle : lossAngle;
+    const chosenCard = targetCards.find(x => x.dataset.name === selected);
+    const actualChance = chanceFor(Number(chosenCard.dataset.chance), multiplier);
+    const purpleAngle = actualChance * 3.6;
+    // The purple sector is the winning slice; the black sector is the losing slice.
+    const targetAngle = data.outcome === "WIN"
+      ? 360 - purpleAngle / 2
+      : (360 - purpleAngle) / 2;
     const landing = (Math.floor(rotation / 360) + 7) * 360 + targetAngle;
     pointer.style.transform = `rotate(${landing}deg)`;
     rotation = landing;
@@ -519,7 +573,7 @@ def make_page(user=None, member=None, current_index=None, blocked=None, result=N
         for i, rank in enumerate(RANKS):
             role = member.guild.get_role(rank["id"])
             if role and role in member.roles:
-                inventory.append({**rank_payload(rank), "is_highest": i == current_index})
+                inventory.append({**rank_payload(rank), "index": i, "is_highest": i == current_index})
     return render_template_string(
         PAGE,
         user=user,
@@ -664,39 +718,44 @@ def spin():
         if multiplier not in (2, 3, 5, 10):
             return "Invalid multiplier.", 400
 
+        stake_name = request.form.get("stake", "")
+        stake_index = RANK_BY_NAME.get(stake_name)
+        if stake_index is None:
+            msg = "Choose a role from your Inventory to stake."
+            return (jsonify(message=msg), 400) if request.headers.get("X-Requested-With") == "XMLHttpRequest" else (msg, 400)
+        stake_role = member.guild.get_role(RANKS[stake_index]["id"])
+        if stake_role is None or stake_role not in member.roles:
+            msg = "The staked role is no longer in your inventory. Refresh the page."
+            return (jsonify(message=msg), 400) if request.headers.get("X-Requested-With") == "XMLHttpRequest" else (msg, 400)
+        if target_index >= stake_index:
+            msg = "Your target must be a higher Galaxy rank than the role you stake."
+            return (jsonify(message=msg), 400) if request.headers.get("X-Requested-With") == "XMLHttpRequest" else (msg, 400)
+        target_role = member.guild.get_role(RANKS[target_index]["id"])
+        if target_role is None:
+            msg = "The selected target role is missing from the server."
+            return (jsonify(message=msg), 400) if request.headers.get("X-Requested-With") == "XMLHttpRequest" else (msg, 400)
+        if target_role in member.roles:
+            msg = "You already own that target role. Refresh the page."
+            return (jsonify(message=msg), 400) if request.headers.get("X-Requested-With") == "XMLHttpRequest" else (msg, 400)
+
         target_rank = RANKS[target_index]
-        # Base chances are the role chances configured above. Multipliers
-        # increase difficulty: 2x = base chance, 3x/5x/10x reduce it.
         chance = max(1.0, target_rank["chance"] * 2.0 / multiplier)
         won = random.random() * 100 < chance
-        old_name = RANKS[current]["name"]
-
+        old_name = stake_name
+        outcome = "WIN" if won else "LOSS"
+        run_discord(resolve_stake(member, stake_index, target_index, won))
         if won:
-            new_index = target_index
-            outcome = "WIN"
-            new_name = RANKS[new_index]["name"]
+            new_name = target_rank["name"]
             message = (
-                f"🎉 YOU WON!\\nYou received {new_name}.\\n"
+                f"🎉 YOU WON!\n{stake_name} was exchanged for {new_name}.\n"
                 f"Win chance: {chance:.2f}% ({multiplier}x)"
             )
-            run_discord(change_rank(member, new_index))
         else:
-            outcome = "LOSS"
-            if current == len(RANKS) - 1:
-                run_discord(change_to_client(member))
-                new_name = "Client"
-                message = (
-                    "💔 YOU LOST!\\nYou lost Notifications and received the Client role.\\n"
-                    f"Win chance was {chance:.2f}% ({multiplier}x)"
-                )
-            else:
-                new_index = current + 1
-                new_name = RANKS[new_index]["name"]
-                run_discord(change_rank(member, new_index))
-                message = (
-                    f"💔 YOU LOST!\\nYou dropped to {new_name}.\\n"
-                    f"Win chance was {chance:.2f}% ({multiplier}x)"
-                )
+            new_name = "Staked role lost; other roles unchanged"
+            message = (
+                f"💔 YOU LOST!\nYou lost only {stake_name}. Your other roles stayed untouched.\n"
+                f"Win chance was {chance:.2f}% ({multiplier}x)"
+            )
 
         save_history(
             user_id, target_rank["name"], multiplier, chance, outcome,
