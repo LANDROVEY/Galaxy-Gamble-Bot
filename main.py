@@ -421,7 +421,7 @@ def rank_payload(rank):
 
 def make_page(user=None, member=None, current_index=None, blocked=None, result=None):
     current = RANKS[current_index] if current_index is not None else RANKS[-1]
-    available = RANKS[:current_index] if current_index is not None and not blocked else []
+    available = RANKS if current_index is not None and not blocked else []
     inventory = []
     if member is not None:
         for i, rank in enumerate(RANKS):
@@ -552,8 +552,8 @@ def spin():
 
         target_name = request.form.get("target", "")
         target_index = RANK_BY_NAME.get(target_name)
-        if target_index is None or target_index >= current:
-            return "Invalid target. You can only select a higher Galaxy rank.", 400
+        if target_index is None:
+            return "Invalid rank selection.", 400
 
         try:
             multiplier = int(request.form.get("multiplier", "2"))
