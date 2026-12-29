@@ -290,7 +290,7 @@ main{padding:25px 30px;min-width:0}.top{display:flex;justify-content:space-betwe
 .panel{min-height:260px;border:1px solid #302a37;border-radius:22px;background:#100e15;padding:20px;display:flex;flex-direction:column}.panel h2{font-size:17px;color:#c8bfce;margin:0}.empty{margin:auto;text-align:center;color:#aaa1b1;line-height:1.5;font-weight:650}.picked{margin:auto;text-align:center}.picked .symbol{font-size:42px;color:var(--gold)}.picked strong{display:block;margin-top:8px}.picked small{color:var(--muted)}
 .middle{display:flex;flex-direction:column;align-items:center}.wheelarea{width:min(410px,100%);aspect-ratio:1;position:relative;display:grid;place-items:center;margin:5px auto 14px}.ticks{position:absolute;inset:0;border-radius:50%;background:repeating-conic-gradient(from 0deg,#5c5363 0deg 1deg,transparent 1deg 8deg);mask:radial-gradient(circle,transparent 0 68%,#000 69% 72%,transparent 73%)}.ring{position:absolute;inset:7%;border-radius:50%;background:conic-gradient(from -90deg,#08070d 0deg 315deg,#a855f7 315deg 360deg);border:13px solid #17131d;box-shadow:0 0 0 2px #4a3b56,0 0 30px #8f43cf55;transition:transform 4s cubic-bezier(.12,.75,.12,1)}
 .ring:after{content:"";position:absolute;inset:12%;border-radius:50%;border:2px solid #30283a;background:radial-gradient(circle,#0c0a10,#08070b 70%)}
-.pointer{position:absolute;top:0;z-index:3;width:0;height:0;border-left:15px solid transparent;border-right:15px solid transparent;border-top:28px solid white;filter:drop-shadow(0 2px 5px #000)}
+.pointer{position:absolute;inset:0;z-index:3;width:auto;height:auto;border:0;transform-origin:50% 50%;transition:transform 6.5s cubic-bezier(.08,.78,.08,1);filter:none;pointer-events:none}.pointer:after{content:"";position:absolute;top:0;left:50%;transform:translateX(-50%);width:0;height:0;border-left:15px solid transparent;border-right:15px solid transparent;border-top:28px solid #fff;filter:drop-shadow(0 2px 5px #000)}
 .center{z-index:4;position:relative;text-align:center}.chance{font-size:clamp(38px,5vw,58px);font-weight:950;letter-spacing:-2px}.chance small{font-size:22px}.caption{color:#b4abbc;font-weight:650;margin-top:2px}
 .multis{display:grid;grid-template-columns:repeat(4,1fr);gap:9px;width:100%;max-width:465px}.multi{background:#14111a;border:1px solid #2c2435;color:#aaa1b2;border-radius:12px;padding:13px 5px;text-align:center;font-weight:850;cursor:pointer}.multi.active{background:#2b1b3d;border-color:#9252c4;color:#f1d5ff}.upgrade{width:100%;max-width:465px;margin-top:12px;padding:16px;border:0;border-radius:13px;background:linear-gradient(100deg,#6c3691,#382347);color:#fff;font-size:18px;font-weight:900;cursor:pointer}.upgrade:disabled{opacity:.5;cursor:not-allowed}.result{min-height:24px;margin-top:10px;text-align:center;color:var(--gold);font-weight:750;font-size:13px;white-space:pre-line}
 .targetlist{margin-top:22px;display:grid;grid-template-columns:repeat(5,minmax(115px,1fr));gap:12px}.role{background:linear-gradient(160deg,#1b1622,#100e14);border:1px solid #352b3e;border-radius:16px;padding:16px 10px;text-align:center;cursor:pointer;min-height:115px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:7px}.role:hover,.role.selected{border-color:#a855f7;box-shadow:0 0 18px #9b4ddc55}.role.disabled{opacity:.35;cursor:not-allowed}.role .icon{font-size:28px}.role strong{font-size:12px}.role small{font-size:10px;color:#a59bad}
@@ -307,7 +307,7 @@ main{padding:25px 30px;min-width:0}.top{display:flex;justify-content:space-betwe
 .daily-track span{display:block;height:100%;background:linear-gradient(90deg,#8b42e8,#d7a4ff);border-radius:99px;box-shadow:0 0 12px #a855f7}
 .daily-meter p{margin:9px 0 0;color:#a99ab8;font-size:12px}
 
-.current-panel{gap:14px}.inventory-under{border-top:1px solid #30263d;padding-top:14px;margin-top:2px}.inventory-heading{font-size:11px;letter-spacing:2px;font-weight:900;color:#c7a5f5;margin-bottom:9px}.inventory-item{display:flex;align-items:center;gap:8px;padding:7px 9px;margin:5px 0;background:#191421;border:1px solid #30263d;border-radius:9px;font-size:12px}.inventory-item strong{font-size:11px}.inventory-item small{margin-left:auto;color:#e8c16b;font-size:9px;letter-spacing:1px}.choose-heading{margin:22px 0 -10px;color:#c7a5f5;font-size:12px;letter-spacing:2px}.ring{transition:transform 6.5s cubic-bezier(.08,.78,.08,1)}.result{min-height:30px;font-size:15px}.result.win{color:#c78cff;text-shadow:0 0 14px #a855f788}.result.loss{color:#e8e3ec}
+.current-panel{gap:14px}.inventory-under{border-top:1px solid #30263d;padding-top:14px;margin-top:2px}.inventory-heading{font-size:11px;letter-spacing:2px;font-weight:900;color:#c7a5f5;margin-bottom:9px}.inventory-item{display:flex;align-items:center;gap:8px;padding:7px 9px;margin:5px 0;background:#191421;border:1px solid #30263d;border-radius:9px;font-size:12px}.inventory-item strong{font-size:11px}.inventory-item small{margin-left:auto;color:#e8c16b;font-size:9px;letter-spacing:1px}.choose-heading{margin:22px 0 -10px;color:#c7a5f5;font-size:12px;letter-spacing:2px}.ring{transition:none}.result{min-height:30px;font-size:15px}.result.win{color:#c78cff;text-shadow:0 0 14px #a855f788}.result.loss{color:#e8e3ec}
 </style>
 </head>
 <body>
@@ -425,43 +425,48 @@ if (form) form.addEventListener("submit", async event => {
   busy = true;
   const button = document.getElementById("upgrade");
   const resultBox = document.getElementById("result");
-  const ring = document.getElementById("ring");
+  const pointer = document.querySelector(".pointer");
   button.disabled = true;
   button.textContent = "SPINNING...";
   resultBox.className = "result";
   resultBox.textContent = "";
 
-  // The server decides the outcome first, but the page reveals it only
-  // after the wheel has completed its longer animation.
-  const animationDone = new Promise(resolve => {
-    ring.addEventListener("transitionend", resolve, {once:true});
-    setTimeout(resolve, 7200);
-  });
-  const spinRequest = fetch("/spin", {
-    method: "POST",
-    body: new FormData(form),
-    headers: {"X-Requested-With": "XMLHttpRequest"}
-  });
-  const winAngle = 112.5;
-  const lossAngle = 270;
-  const landing = (Math.floor(rotation / 360) + 7) * 360 + (Math.random() < 0.5 ? winAngle : lossAngle);
-  ring.style.transform = `rotate(${landing}deg)`;
-  rotation = landing;
-
   try {
-    const response = await spinRequest;
+    // Ask the server for the real result first. The pointer then spins to
+    // the matching sector; the colored wheel stays completely still.
+    const response = await fetch("/spin", {
+      method: "POST",
+      body: new FormData(form),
+      headers: {"X-Requested-With": "XMLHttpRequest"}
+    });
+    const data = await response.json().catch(() => ({}));
     if (!response.ok) {
-      const body = await response.json().catch(() => ({}));
-      await animationDone;
-      resultBox.textContent = body.message || "The spin could not be completed. Please refresh and try again.";
+      resultBox.textContent = data.message || "The spin could not be completed. Please refresh and try again.";
       button.textContent = "TRY AGAIN";
-      busy = false;
       button.disabled = false;
+      busy = false;
       return;
     }
-    const data = await response.json();
+
+    const animationDone = new Promise(resolve => {
+      let finished = false;
+      const finish = () => {
+        if (finished) return;
+        finished = true;
+        resolve();
+      };
+      pointer.addEventListener("transitionend", finish, {once:true});
+      setTimeout(finish, 6800);
+    });
+
+    const winAngle = 112.5;
+    const lossAngle = 270;
+    const targetAngle = data.outcome === "WIN" ? winAngle : lossAngle;
+    const landing = (Math.floor(rotation / 360) + 7) * 360 + targetAngle;
+    pointer.style.transform = `rotate(${landing}deg)`;
+    rotation = landing;
+
     await animationDone;
-    // The wheel's purple segment represents a win; black represents a loss.
     resultBox.className = "result " + (data.outcome === "WIN" ? "win" : "loss");
     resultBox.textContent = data.outcome === "WIN" ? "✦ YOU WON! ✦" : "✦ YOU LOST ✦";
     button.textContent = "RESULT CONFIRMED";
