@@ -98,7 +98,7 @@ RANKS = [
 # ==========================================
 
 intents = discord.Intents.default()
-intents.members = True
+intents.members = False
 
 bot = commands.Bot(
     command_prefix="!",
