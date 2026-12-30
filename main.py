@@ -43,17 +43,28 @@ if not FLASK_SECRET:
 RANKS = [
     {"name": "Co Owner", "id": 1584190238866018334, "chance": 10, "icon": "◆", "color": "#a020f0"},
     {"name": "Moderator", "id": 1584192496857260062, "chance": 15, "icon": "✧", "color": "#c6cbd4"},
+    {"name": "Director of Administration", "id": 1587784794492895253, "chance": 17, "icon": "⊹", "color": "#a855f7"},
     {"name": "Head Admin", "id": 1584190621470429234, "chance": 20, "icon": "❖", "color": "#f1d313"},
+    {"name": "Administrator", "id": 1587784181814136893, "chance": 22, "icon": "◈", "color": "#a83226"},
+    {"name": "Split Manager", "id": 1587785016640016445, "chance": 23, "icon": "✧", "color": "#8b0000"},
     {"name": "Head MM", "id": 1584192056983552081, "chance": 25, "icon": "✦", "color": "#2588c3"},
     {"name": "Senior MM", "id": 1584192177263870083, "chance": 30, "icon": "✦", "color": "#2588c3"},
     {"name": "Junior MM", "id": 1584192342519324732, "chance": 35, "icon": "✦", "color": "#319bd1"},
+    {"name": "Starter MM", "id": 1587783845749456947, "chance": 5, "icon": "⌬", "color": "#3498db"},
     {"name": "Ticket Support", "id": 1584192611147710584, "chance": 40, "icon": "◇", "color": "#72c7e8"},
-    {"name": "Vouched", "id": 1584192655967920138, "chance": 40, "icon": "✦", "color": "#b98537"},
+    {"name": "Vouched", "id": 1584192655967920138, "chance": 15, "icon": "✦", "color": "#b98537"},
     {"name": "Notifications", "id": 1584192704206872621, "chance": 40, "icon": "✉", "color": "#087b55"},
+    # Perk roles: keep these after Notifications. They are outside the demotion ladder.
+    {"name": "VIP", "id": 1587786729723789425, "chance": 10, "icon": "◈", "color": "#808000"},
+    {"name": "OG", "id": 1587786409220243456, "chance": 8, "icon": "♛", "color": "#1d2bff"},
 ]
 
 DISCORD_API = "https://discord.com/api/v10"
 RANK_BY_NAME = {r["name"]: i for i, r in enumerate(RANKS)}
+# Number of roles in the rank ladder (Co Owner down to Notifications).
+LADDER_SIZE = RANK_BY_NAME["Notifications"] + 1
+# The only roles players can gamble FOR. Other roles can still be staked.
+WINNABLE = ["Starter MM", "Vouched", "VIP", "OG"]
 
 # ---------------- Discord bot ----------------
 
@@ -116,7 +127,7 @@ def eligibility(member):
     current = get_member_rank(member)
     if current is None:
         return False, None, "You need at least one Galaxy rank."
-    if has_client_role(member) and current == len(RANKS) - 1:
+    if has_client_role(member) and current >= LADDER_SIZE - 1:
         return False, None, "Client + Notifications only cannot gamble. You need Vouched or higher."
     return True, current, None
 
@@ -169,7 +180,7 @@ async def resolve_stake(member, stake_index, target_index, won):
     # RANKS is highest first, so one rank down is the next index.
     new_index = target_index if won else stake_index + 1
     new_role = None
-    if new_index < len(RANKS):
+    if won or new_index < LADDER_SIZE:
         new_role = guild.get_role(RANKS[new_index]["id"])
         if new_role is None:
             raise RuntimeError(f"Discord role is missing: {RANKS[new_index]['name']}")
@@ -414,7 +425,7 @@ main{padding:25px 30px;min-width:0}.top{display:flex;justify-content:space-betwe
 {% endfor %}
 {% if not available %}<div class="panel" style="grid-column:1/-1;min-height:110px"><div class="empty">No target roles are available.</div></div>{% endif %}
 </div>
-<div class="note">Choose an owned role in Inventory to stake. A win swaps only that role for your selected target role; a loss demotes the staked role by one rank. Your other roles stay untouched.</div>
+<div class="note">Choose an owned role in Inventory to stake. A win swaps only that role for your selected target role; a loss demotes a staked rank by one, or removes a staked perk role. Your other roles stay untouched.</div>
 </section>
 {% endif %}
 
@@ -431,6 +442,8 @@ let selected = null, selectedStake = null, multiplier = 2, rotation = 0, busy = 
 const historyRows = {{ history|tojson }};
 const allRoles = {{ all_roles|tojson }};
 const serverChances = {{ chances|tojson }};
+const ladderSize = {{ ladder_size }};
+const winnable = {{ winnable|tojson }};
 const ownedRoles = stakeOptions.map(x => x.dataset.name);
 
 function drawWheel(value) {
@@ -467,8 +480,9 @@ function chooseStake(option) {
   let anyAvailable = false;
   targetCards.forEach(card => {
     // The rank one below the stake is what a loss already gives, so it can't be a target.
-    const available = card.dataset.name !== selectedStake && !ownedRoles.includes(card.dataset.name)
-      && Number(card.dataset.index) !== Number(option.dataset.index) + 1;
+    const available = winnable.includes(card.dataset.name) && card.dataset.name !== selectedStake && !ownedRoles.includes(card.dataset.name)
+      && !(Number(card.dataset.index) === Number(option.dataset.index) + 1
+           && Number(card.dataset.index) < ladderSize);
     anyAvailable = anyAvailable || available;
     card.style.display = available ? "flex" : "none";
     card.classList.remove("selected");
@@ -575,7 +589,7 @@ function showPage(page) {
   secondary.style.display = isUpgrader ? "none" : "block";
   title.textContent = ({upgrader:"Upgrader",collection:"Role collection",inventory:"Inventory",history:"History"})[page];
   if (page === "collection") {
-    secondary.innerHTML = '<p class="muted">Galaxy rank ladder — highest to lowest.</p><div class="targetlist">' +
+    secondary.innerHTML = '<p class="muted">Galaxy ranks, highest to lowest, followed by perk roles.</p><div class="targetlist">' +
       allRoles.map(r => `<div class="role" style="cursor:default"><div class="icon" style="color:${r.color}">${r.icon}</div><strong>${r.name.toUpperCase()}</strong><small>Base chance ${r.chance}%</small></div>`).join("") + '</div>';
   } else if (page === "inventory") {
     secondary.innerHTML = '<h2>Roles currently on your Discord account</h2><div class="panel" style="height:auto;min-height:120px;margin-top:18px">' +
@@ -623,6 +637,8 @@ def make_page(user=None, member=None, current_index=None, blocked=None, result=N
         csrf=session.setdefault("csrf", secrets.token_urlsafe(24)),
         history=load_history(user["id"]) if user else [],
         all_roles=[rank_payload(r) for r in RANKS],
+        ladder_size=LADDER_SIZE,
+        winnable=WINNABLE,
         inventory=inventory,
         chances={r["name"]: {m: win_chance(i, m) for m in MULTIPLIERS} for i, r in enumerate(RANKS)},
         rolls_used=daily_spin_count(user["id"]) if user else 0,
@@ -766,10 +782,13 @@ def spin():
         if stake_role is None or stake_role not in member.roles:
             msg = "The staked role is no longer in your inventory. Refresh the page."
             return (jsonify(message=msg), 400) if request.headers.get("X-Requested-With") == "XMLHttpRequest" else (msg, 400)
+        if target_name not in WINNABLE:
+            msg = "That role can't be won."
+            return (jsonify(message=msg), 400) if request.headers.get("X-Requested-With") == "XMLHttpRequest" else (msg, 400)
         if target_index == stake_index:
             msg = "Your target must be different from the role you stake."
             return (jsonify(message=msg), 400) if request.headers.get("X-Requested-With") == "XMLHttpRequest" else (msg, 400)
-        if target_index == stake_index + 1:
+        if target_index == stake_index + 1 and target_index < LADDER_SIZE:
             msg = "You can't target the rank directly below your stake, because a loss gives you that rank anyway."
             return (jsonify(message=msg), 400) if request.headers.get("X-Requested-With") == "XMLHttpRequest" else (msg, 400)
         target_role = member.guild.get_role(RANKS[target_index]["id"])
